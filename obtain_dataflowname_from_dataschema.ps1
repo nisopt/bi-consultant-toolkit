@@ -1,4 +1,52 @@
-﻿param(
+<#
+.SYNOPSIS
+Analisa ficheiros DataModelSchema e identifica ocorrências de dataflows utilizados em datasets Power BI.
+
+.DESCRIPTION
+Este script percorre uma pasta contendo ficheiros "DataModelSchema" extraídos de
+templates Power BI (.pbit) e identifica referências a dataflows utilizados
+nos datasets.
+
+O script executa os seguintes passos:
+1. Procura recursivamente ficheiros com nome "DataModelSchema*" na pasta indicada.
+2. Lê o conteúdo de cada ficheiro, detetando automaticamente o encoding
+   (UTF-8 ou UTF-16).
+3. Procura no conteúdo padrões do tipo:
+      dataflowName = "<NomeDoDataflow>"
+4. Extrai todos os nomes de dataflows encontrados.
+5. Agrupa as ocorrências por dataset e dataflow.
+6. Conta o número de vezes que cada dataflow aparece em cada dataset.
+7. Exporta os resultados para CSV e, se disponível, também para Excel.
+
+Durante a execução é gerado um ficheiro de log com o progresso
+e eventuais erros encontrados.
+
+.OUTPUTS
+CSV:
+    Lista de dataflows encontrados com número de ocorrências.
+
+Excel (se o módulo ImportExcel estiver disponível):
+    Tabela estruturada com:
+        - Dataset
+        - Dataflow
+        - Nº Ocorrências
+        - Ficheiro origem
+
+.NOTES
+O script:
+- Gera sempre um ficheiro CSV
+- Gera Excel apenas se o módulo PowerShell "ImportExcel" estiver disponível
+- Cria também um ficheiro de log "Dataflows_Ocorrencias.log"
+
+Casos de uso típicos:
+- Auditoria de dependências entre datasets e dataflows
+- Documentação automática de modelos Power BI
+- Análise de impacto antes de alterações em dataflows
+- Inventário de utilização de dataflows
+
+#>
+ 
+ param(
     [string]$FolderPath = "C:\PBITemplates\DataSchemas",
     [string]$OutputFile = ""
 )
@@ -182,5 +230,6 @@ if ($importExcelAvailable) {
 else {
     Write-Log "Excel não gerado por indisponibilidade do módulo ImportExcel" "WARN"
 }
+
 
 Write-Log "Processamento concluído"
