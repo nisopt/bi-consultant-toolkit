@@ -1,24 +1,16 @@
-﻿# =============================================================================
+# =============================================================================
 # Converter-PBIX-para-PBIT.ps1
 # Converte em lote ficheiros .pbix para .pbit usando o Power BI Desktop
 # Pressuposto: o ficheiro .pbit ainda nao existe
-# =============================================================================
-# USO:
-#   .\Converter-PBIX-para-PBIT.ps1
-#   .\Converter-PBIX-para-PBIT.ps1 -PastaOrigem "D:\Relatorios" -PastaDestino "D:\Templates"
-#   .\Converter-PBIX-para-PBIT.ps1 -PastaOrigem "D:\Relatorios" -MesmaPasta
+# Após conversão com sucesso, move o .pbix para a pasta Done
 # =============================================================================
 
 param(
-    [string]$PastaOrigem  = "C:\PBITemplates\Datasets PCG (PBIX)",  # Pasta com os ficheiros .pbix
-    [string]$PastaDestino = "C:\PBITemplates\Datasets PCG (PBIT)",  # Pasta onde guardar os .pbit
-    [switch]$MesmaPasta,                                             # Guardar .pbit na mesma pasta do .pbix
-    [string]$PBIExe       = ""                                       # Caminho manual para PBIDesktop.exe (opcional)
+    [string]$PastaOrigem  = "C:\PBITemplates\Datasets Supply Chain (PBIX)",
+    [string]$PastaDestino = "C:\PBITemplates\Datasets Supply Chain (PBIT)",
+    [switch]$MesmaPasta,
+    [string]$PBIExe       = ""
 )
-
-# ---------------------------------------------------------------------------
-# Funções auxiliares
-# ---------------------------------------------------------------------------
 
 function Write-Header {
     Write-Host ""
@@ -29,12 +21,10 @@ function Write-Header {
 }
 
 function Find-PowerBIDesktop {
-    # 1) Microsoft Store - wildcard na versao
     $storeExe = Resolve-Path "C:\Program Files\WindowsApps\Microsoft.MicrosoftPowerBIDesktop_*\bin\PBIDesktop.exe" `
                     -ErrorAction SilentlyContinue | Select-Object -Last 1
     if ($storeExe -and (Test-Path $storeExe)) { return $storeExe.Path }
 
-    # 2) Instalacao classica
     $caminhosDiretos = @(
         "${env:ProgramFiles}\Microsoft Power BI Desktop\bin\PBIDesktop.exe",
         "${env:ProgramFiles(x86)}\Microsoft Power BI Desktop\bin\PBIDesktop.exe"
@@ -43,18 +33,15 @@ function Find-PowerBIDesktop {
         if (Test-Path $c) { return $c }
     }
 
-    # 3) Registo do Windows
     $regKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\PBIDesktop.exe"
     if (Test-Path $regKey) {
         $val = (Get-ItemProperty $regKey).'(default)'
         if ($val -and (Test-Path $val)) { return $val }
     }
 
-    # 4) Alias WindowsApps no perfil do utilizador
     $alias = "${env:LOCALAPPDATA}\Microsoft\WindowsApps\PBIDesktop.exe"
     if (Test-Path $alias) { return $alias }
 
-    # 5) Via Get-AppxPackage
     try {
         $pkg = Get-AppxPackage -Name "Microsoft.MicrosoftPowerBIDesktop" -ErrorAction SilentlyContinue |
                Select-Object -First 1
@@ -66,7 +53,6 @@ function Find-PowerBIDesktop {
         }
     } catch {}
 
-    # 6) Pesquisa geral
     Write-Host "    Pesquisa geral no disco (pode demorar alguns segundos)..." -ForegroundColor Gray
     $exe = Get-ChildItem -Path "C:\Program Files", "C:\Program Files (x86)", $env:LOCALAPPDATA `
                -Filter "PBIDesktop.exe" -Recurse -ErrorAction SilentlyContinue |
@@ -192,15 +178,12 @@ function Convert-PBIXtoPBIT {
 
     $PastaDestinoLocal = Split-Path $PBITPath -Parent
 
-    # Fechar instancias anteriores
     Get-Process -Name "PBIDesktop" -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 3
 
-    # Abrir ficheiro PBIX maximizado
     Write-Host "    A abrir: $(Split-Path $PBIXPath -Leaf)" -ForegroundColor Gray
     $null = Start-Process -FilePath $PBIExe -ArgumentList "`"$PBIXPath`"" -WindowStyle Maximized -PassThru
 
-    # Aguardar janela principal
     Write-Host "    A aguardar carregamento do Power BI..." -ForegroundColor Gray
     $procInfo = Wait-PBIReady -TimeoutSecs 90
     if (-not $procInfo) {
@@ -211,7 +194,6 @@ function Convert-PBIXtoPBIT {
     Write-Host "    Janela detetada. A aguardar estabilizacao do modelo (20s)..." -ForegroundColor Gray
     Start-Sleep -Seconds 20
 
-    # Obter elemento raiz
     $procInfo = Get-Process -Name "PBIDesktop" -ErrorAction SilentlyContinue |
                 Where-Object { $_.MainWindowTitle -ne "" } |
                 Select-Object -First 1
@@ -231,7 +213,6 @@ function Convert-PBIXtoPBIT {
         return $false
     }
 
-    # Fechar popups de risco
     Write-Host "    A verificar popups de risco/seguranca..." -ForegroundColor Gray
     for ($r = 0; $r -lt 5; $r++) {
         $found = Dismiss-RiskPopup -PBIRoot $rootElement
@@ -239,7 +220,6 @@ function Convert-PBIXtoPBIT {
         Start-Sleep -Milliseconds 500
     }
 
-    # Verificar popup de login
     Write-Host "    A verificar popup de login..." -ForegroundColor Gray
     $loginKeywords = @(
         "Sign in",
@@ -324,23 +304,19 @@ function Convert-PBIXtoPBIT {
         Write-Host "    Sem popup de login detetado." -ForegroundColor Gray
     }
 
-    # F12 -> Save As
     Write-Host "    A abrir Save As via F12..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("{F12}")
     Start-Sleep -Seconds 2
     Dismiss-RiskPopup -PBIRoot $rootElement | Out-Null
 
-    # TAB TAB ENTER -> More options
     Write-Host "    More options..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("{TAB}{TAB}{ENTER}")
     Start-Sleep -Seconds 2
 
-    # TAB x6 ENTER -> Browse this device
     Write-Host "    Browse this device..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{ENTER}")
     Start-Sleep -Seconds 2
 
-    # Navegar para a pasta destino
     Write-Host "    A navegar para '$PastaDestinoLocal'..." -ForegroundColor Gray
     [System.Windows.Forms.Clipboard]::SetText($PastaDestinoLocal)
     [System.Windows.Forms.SendKeys]::SendWait("{F4}")
@@ -352,19 +328,16 @@ function Convert-PBIXtoPBIT {
     [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
     Start-Sleep -Milliseconds 500
 
-    # Alt+T -> Down -> Down -> Enter  (selecionar tipo *.pbit)
     Write-Host "    A selecionar tipo *.pbit..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("%t")
     Start-Sleep -Milliseconds 500
     [System.Windows.Forms.SendKeys]::SendWait("{DOWN}{DOWN}{ENTER}")
     Start-Sleep -Milliseconds 700
 
-    # Enter para confirmar Save As
     Write-Host "    A confirmar Save As..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
     Start-Sleep -Seconds 2
 
-    # Popup "Export a template" -> Ok  (Tab + Enter)
     Write-Host "    A confirmar 'Export a template'..." -ForegroundColor Gray
     [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
     Start-Sleep -Milliseconds 400
@@ -373,7 +346,6 @@ function Convert-PBIXtoPBIT {
 
     Write-Host "    PBIT criado? $(Test-Path $PBITPath)" -ForegroundColor Gray
 
-    # Fechar Power BI
     $procInfo = Get-Process -Name "PBIDesktop" -ErrorAction SilentlyContinue |
                 Where-Object { $_.MainWindowTitle -ne "" } |
                 Select-Object -First 1
@@ -396,7 +368,6 @@ function Convert-PBIXtoPBIT {
 
 Write-Header
 
-# Pasta de origem
 if (-not $PastaOrigem) {
     $PastaOrigem = Read-Host "  Pasta com os ficheiros PBIX (ex: C:\Relatorios)"
 }
@@ -407,7 +378,6 @@ if (-not (Test-Path $PastaOrigem)) {
     exit 1
 }
 
-# Pasta de destino
 if ($MesmaPasta) {
     $PastaDestino = $PastaOrigem
 } elseif (-not $PastaDestino) {
@@ -425,7 +395,13 @@ if (-not (Test-Path $PastaDestino)) {
     Write-Host "  Pasta de destino criada: $PastaDestino" -ForegroundColor Gray
 }
 
-# Localizar Power BI Desktop
+# Pasta Done
+$PastaDone = Join-Path $PastaOrigem "Done"
+if (-not (Test-Path $PastaDone)) {
+    New-Item -ItemType Directory -Path $PastaDone -Force | Out-Null
+    Write-Host "  Pasta Done criada: $PastaDone" -ForegroundColor Gray
+}
+
 if ($PBIExe -and (Test-Path $PBIExe)) {
     Write-Host "  Power BI Desktop (manual): $PBIExe" -ForegroundColor Green
 } else {
@@ -444,7 +420,6 @@ Ou especifique o caminho manualmente editando a função Find-PowerBIDesktop nes
 
 Write-Host "  Power BI Desktop: $PBIExe" -ForegroundColor Green
 
-# Listar ficheiros PBIX
 $ficheiros = Get-ChildItem -Path $PastaOrigem -Filter "*.pbix" -File
 if ($ficheiros.Count -eq 0) {
     Write-Warning "Nenhum ficheiro .pbix encontrado em: $PastaOrigem"
@@ -456,14 +431,12 @@ Write-Host "  $($ficheiros.Count) ficheiro(s) encontrado(s):" -ForegroundColor C
 $ficheiros | ForEach-Object { Write-Host "    - $($_.Name)" -ForegroundColor White }
 Write-Host ""
 
-# Confirmar antes de iniciar
 $confirmar = Read-Host "  Iniciar conversão? (S/N)"
 if ($confirmar -notmatch "^[Ss]") {
     Write-Host "  Cancelado." -ForegroundColor Yellow
     exit 0
 }
 
-# Processar cada ficheiro
 $sucesso = 0
 $falhou  = 0
 $log     = @()
@@ -472,6 +445,7 @@ Write-Host ""
 foreach ($f in $ficheiros) {
     $nomePbit    = [System.IO.Path]::ChangeExtension($f.Name, ".pbit")
     $destinoPath = Join-Path $PastaDestino $nomePbit
+    $donePath    = Join-Path $PastaDone $f.Name
 
     Write-Host "  [$($sucesso + $falhou + 1)/$($ficheiros.Count)] $($f.Name)" -ForegroundColor Yellow
     Write-Host "    -> $destinoPath" -ForegroundColor Gray
@@ -479,12 +453,31 @@ foreach ($f in $ficheiros) {
     $ok = Convert-PBIXtoPBIT -PBIXPath $f.FullName -PBITPath $destinoPath -PBIExe $PBIExe
 
     if ($ok) {
-        Write-Host "    [OK]" -ForegroundColor Green
-        $sucesso++
-        $log += [PSCustomObject]@{
-            Ficheiro = $f.Name
-            Estado   = "OK"
-            Destino  = $destinoPath
+        try {
+            if (Test-Path $donePath) {
+                $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+                $donePath = Join-Path $PastaDone ("{0}_{1}{2}" -f $f.BaseName, $timestamp, $f.Extension)
+            }
+
+            Move-Item -Path $f.FullName -Destination $donePath -Force
+            Write-Host "    [OK] PBIX movido para Done." -ForegroundColor Green
+
+            $sucesso++
+            $log += [PSCustomObject]@{
+                Ficheiro = $f.Name
+                Estado   = "OK"
+                Destino  = $destinoPath
+                PBIXDone = $donePath
+            }
+        } catch {
+            Write-Host "    [OK] PBIT criado, mas falhou ao mover o PBIX para Done." -ForegroundColor Yellow
+            $sucesso++
+            $log += [PSCustomObject]@{
+                Ficheiro = $f.Name
+                Estado   = "OK_MOVER_FALHOU"
+                Destino  = $destinoPath
+                PBIXDone = ""
+            }
         }
     } else {
         Write-Host "    [FALHOU] — verifique manualmente." -ForegroundColor Red
@@ -493,18 +486,17 @@ foreach ($f in $ficheiros) {
             Ficheiro = $f.Name
             Estado   = "FALHOU"
             Destino  = ""
+            PBIXDone = ""
         }
     }
 
     Write-Host ""
 }
 
-# Resumo
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "  Concluído!  Sucesso: $sucesso  |  Falhou: $falhou" -ForegroundColor Cyan
 Write-Host "=============================================" -ForegroundColor Cyan
 
-# Guardar log CSV
 $logPath = Join-Path $PastaDestino "conversao_log.csv"
 $log | Export-Csv -Path $logPath -NoTypeInformation -Encoding UTF8
 
